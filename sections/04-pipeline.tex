@@ -35,12 +35,15 @@ is identical across conditions.
 \label{sec:sys-content}
 
 \subsubsection{Source content}
-Three sequences of the 8i Voxelized Full Bodies dataset~\cite{8i},
-Category~2 of the \vpcc common test conditions~\cite{vpccctc}, are used
-(Figure~\ref{fig:content}): Soldier and Longdress at 10-bit voxel
-precision (vox10, $\approx$1.08\,M and 0.85\,M points per frame) and
-ThaiDancer at 12-bit precision (vox12, $\approx$3.13\,M). Each has 300
-frames at \SI{30}{fps}.
+For the experiments, we selected three dynamic point clouds from the
+8i Voxelized Full Bodies dataset~\cite{8i}, which belongs to
+Category~2 of the \vpcc common test conditions~\cite{vpccctc}:
+Soldier, Longdress and ThaiDancer (Figure~\ref{fig:content}). Soldier
+and Longdress are voxelized at 10~bits and contain about 1.08 and 0.85
+million points per frame, whereas ThaiDancer is voxelized at 12~bits
+and is considerably denser, with about 3.13 million points per frame.
+For each sequence we used the first 300 frames, which at
+\SI{30}{fps} corresponds to \SI{10}{\second} of content.
 
 \begin{figure}[t]
   \centering
@@ -59,69 +62,93 @@ frames at \SI{30}{fps}.
 \end{figure}
 
 \subsubsection{Encoder back end}
-Content is encoded with \gls{tmc2} v25.0~\cite{tmc2} built with its
-external-codec path. In this mode \gls{tmc2} links no video encoder:
-for each of the three 2D sub-streams (occupancy, geometry, attribute)
-it writes a YUV file, calls an external executable with an
-\gls{hm}-style command line, and reads back the \gls{hevc} bitstream
-and the reconstructed YUV that later encoding stages depend on. With
-\gls{hm}~16.20+SCM~8.8 behind this interface, video coding dominates
-the encoding time of dense sequences. We point the geometry and
-attribute paths to a shim that keeps the \gls{hm} interface and
-replaces the encoder behind it\ifappendix{} (Online Appendix,
-Figure~\ref{fig:contrib-encoder})\fi. The shim parses the \gls{hm}-style
-arguments, selects the \gls{ldp} or \gls{ra} profile from the name of
-the configuration file, encodes with FFmpeg~6.1.1 and
-libx265~3.5~\cite{x265} at the requested QP (\texttt{bframes=0},
-\texttt{tune=zerolatency}, \texttt{preset=fast} for \gls{ldp};
-\texttt{bframes=15}, \texttt{preset=medium} for \gls{ra}), and decodes
-the result back to YUV where \gls{tmc2} expects the \gls{hm}
-reconstruction. \gls{tmc2} is unmodified and cannot tell that the
-encoder was replaced. The occupancy map stays on \gls{hm}: it is coded
-losslessly, is small, and benefits more from bit-exact reference
-behavior than from speed. One profile then encodes in
-\SIrange{25}{30}{\minute} for a vox10 sequence and
-\SIrange{110}{120}{\minute} for ThaiDancer on a single workstation, and
-because FFmpeg and libx265 are the versions packaged with Ubuntu~24.04
-LTS, a clean installation reproduces the encoder exactly.
+The sequences were encoded with \gls{tmc2} v25.0~\cite{tmc2}, the
+\vpcc reference software. \gls{tmc2} does not need to contain a video
+encoder of its own. When it is built with its external-codec option,
+it writes each of the three 2D sub-streams (occupancy, geometry and
+attribute) to a YUV file and calls an external program to compress it.
+It then reads back both the \gls{hevc} bitstream and the reconstructed
+video, since later encoding stages depend on the reconstruction. The
+external program is normally the \gls{hevc} reference encoder
+\gls{hm}, and with \gls{hm} the video coding step takes most of the
+encoding time for dense sequences such as ours.
+
+To make a multi-configuration encoding campaign practical, we replaced
+\gls{hm} with x265~\cite{x265} for the geometry and attribute
+sub-streams. Instead of modifying \gls{tmc2}, we wrote a small shim
+that is called in place of \gls{hm} and accepts the same command
+line\ifappendix{} (Online Appendix,
+Figure~\ref{fig:contrib-encoder})\fi. The shim reads the arguments that
+\gls{tmc2} passes, identifies from the name of the configuration file
+whether the \gls{ldp} or the \gls{ra} profile is requested, and encodes
+the video with FFmpeg~6.1.1 and libx265~3.5 at the requested QP. For
+\gls{ldp} it disables B frames and uses the \texttt{zerolatency} tuning
+with the \texttt{fast} preset; for \gls{ra} it allows up to 15 B
+frames with the \texttt{medium} preset. Finally, it decodes the result
+and writes the reconstructed video where \gls{tmc2} expects to find
+the output of \gls{hm}. In this way \gls{tmc2} runs unmodified and is
+not aware that the encoder was replaced. The occupancy map was kept on
+\gls{hm}, because it is coded losslessly, is small, and benefits more
+from the bit-exact behavior of the reference encoder than from speed.
+
+With the shim, one configuration of a 10-bit sequence encodes in 25 to
+30 minutes on a single workstation, and one configuration of
+ThaiDancer in about two hours. Since FFmpeg and libx265 are the
+versions packaged with Ubuntu~24.04 LTS, the encoder can be reproduced
+exactly from a clean installation.
 
 \subsubsection{Fixed atlas size}
-The synthesizer of the decoder (Section~\ref{sec:sys-edge}) does not
-support a change of atlas size within a session: when a \gof arrives
-with different dimensions, the synthesizers are released about
-\SI{26}{\milli\second} after the second canvas reconfiguration and never
-reinitialize, so only the first \gof renders and the frame freezes
-without an error. Unconstrained, \gls{tmc2} sizes the vox10 atlases per
-\gof between 1280$\times$1280 and 1280$\times$1536. We therefore fix the
-atlas at encoding time with \texttt{--minimumImageWidth} and
-\texttt{--minimumImageHeight}: 1280$\times$1536 for both vox10
-sequences (1280$\times$1600 for the Longdress \gls{ra} encode) and
-2560$\times$4096 for ThaiDancer. The padding costs some bitrate, which
-is included in the curves of Figure~\ref{fig:rd}.
+During integration we found that the real-time decoder
+(Section~\ref{sec:sys-edge}) cannot handle a change of atlas size
+within a session. By default, \gls{tmc2} chooses the atlas dimensions
+separately for each \gof, and for the 10-bit sequences they vary
+between 1280$\times$1280 and 1280$\times$1536. When the decoder
+receives a \gof whose atlas differs from the previous one, it releases
+its synthesizers and never initializes them again. As a result, only
+the first \gof is rendered and the image then freezes, without any
+error being reported. To avoid this, we fixed the atlas size at
+encoding time through the minimum image width and height options of
+\gls{tmc2}. We used 1280$\times$1536 for both 10-bit sequences
+(1280$\times$1600 for the Longdress \gls{ra} encode) and
+2560$\times$4096 for ThaiDancer. The resulting padding slightly
+increases the bitrate, and this cost is included in the
+rate--distortion curves of Figure~\ref{fig:rd}.
 
 \subsubsection{Encoding campaign}
-We encode each sequence in three configurations that differ in
-prediction structure and \gof length: \gls{ra} with hierarchical B
-frames and a \gof of 32, as prescribed by the \vpcc common test
-conditions~\cite{vpccctc}, and \gls{ldp} with I and P frames
-only~\cite{hmctc} and \gofs of 16 and 4. Geometry QP (16) and occupancy
-precision (2) are fixed and the attribute QP is swept
-(Figure~\ref{fig:rd}). The gap between sequences at a fixed bitrate
-(about \SI{4}{dB}) is an order of magnitude larger than the gap between
-configurations of one sequence (\SIrange{0.3}{0.6}{dB}), so differences
-between contents cannot be removed by encoder tuning, and \gls{ra} lies
-on or just above the \gls{ldp} curves, so short \gls{ldp} \gofs trade
-coding efficiency for resilience to delay rather than for fidelity. The
-selected attribute QPs (Table~\ref{tab:encoder}) give a
-\gls{psnr}$_Y$ of 34--\SI{39}{dB} and bring the three sequences into a
-comparable bitrate range. All rated conditions of this study use the
-\gls{ldp} \gof{}=4 encodes, whose bitrates are 38.8, 41.1 and
-\SI{38.2}{Mb/s} for Soldier, Longdress and ThaiDancer; the \gls{ra} and
-\gls{ldp} \gof{}=16 encodes served the three-tier study
-of~\cite{mosaic2026} and the rate--distortion characterization. Attribute data dominate the bitstream (for Longdress about
-92\% of the size, geometry 6\%, occupancy 1\%). \pcqm~\cite{pcqm} is
-computed per sequence as a stimulus descriptor only
-(Section~\ref{sec:model-scope}).
+To understand how the prediction structure affects rate and
+distortion, we encoded each sequence in three configurations. The
+first is \gls{ra}, which uses hierarchical B frames and a \gof of 32
+frames, as prescribed by the \vpcc common test
+conditions~\cite{vpccctc}. The other two are \gls{ldp}, which uses
+only I and P frames~\cite{hmctc}, with \gofs of 16 and 4 frames. In
+all cases the geometry QP was fixed at 16 and the occupancy precision
+at 2, while the attribute QP was varied. The resulting
+rate--distortion curves are shown in Figure~\ref{fig:rd}.
+
+Two observations can be made from these curves. First, at the same
+bitrate the three sequences differ by about \SI{4}{dB}, whereas the
+three configurations of one sequence differ by only 0.3 to
+\SI{0.6}{dB}. The content therefore matters far more than the
+prediction structure, and differences between contents cannot be
+removed by tuning the encoder. Second, the \gls{ra} curve lies on or
+slightly above the \gls{ldp} curves. Choosing a short \gls{ldp} \gof
+thus costs some coding efficiency, but very little fidelity; what it
+buys is a shorter delivery unit, which is the property that matters
+under transport delay.
+
+Based on these results, we selected one attribute QP per sequence
+(Table~\ref{tab:encoder}) so that the three sequences fall in a
+comparable bitrate range, with a luma \gls{psnr} between 34 and
+\SI{39}{dB}. All conditions rated in this study use the \gls{ldp}
+encodes with a \gof of 4 frames, whose bitrates are 38.8, 41.1 and
+\SI{38.2}{Mb/s} for Soldier, Longdress and ThaiDancer. The \gls{ra}
+and \gls{ldp} \gof{}=16 encodes were used in the three-tier study
+of~\cite{mosaic2026} and for the rate--distortion analysis above. It
+is worth noting that the attribute video dominates the bitstream: for
+Longdress it accounts for about 92\% of the encoded size, against 6\%
+for geometry and 1\% for occupancy. We also computed
+\pcqm~\cite{pcqm} for each sequence, but only to describe the stimuli;
+it does not enter the model (Section~\ref{sec:model-scope}).
 
 \begin{figure}[t]
   \centering
@@ -158,14 +185,16 @@ computed per sequence as a stimulus descriptor only
 \end{figure}
 
 \subsubsection{Segmentation}
-We split each bitstream with the VpccChunkCreator tool of the 5G-MAG
-\textsc{rt-v3c} suite~\cite{fivegmag} at \gof boundaries into one
-file per \gof: 75 segments of \SI{133.3}{\milli\second} at \gof{}=4
-(about 620--\SI{680}{kB} at the median), 19 of \SI{533}{\milli\second}
-at \gof{}=16 and 10 of \SI{1067}{\milli\second} at \gof{}=32. Each
-segment is the unit of delivery, of deadline enforcement and of loss,
-the delivery unit $k$ of Section~\ref{sec:model-layer1}: the client
-presents a \gof completely or not at all.
+Finally, each bitstream was split at \gof boundaries into one file per
+\gof, using the VpccChunkCreator tool of the 5G-MAG \textsc{rt-v3c}
+suite~\cite{fivegmag}. A sequence encoded with a \gof of 4 frames
+yields 75 segments of \SI{133.3}{\milli\second} each, with a median
+size of about 620 to \SI{680}{kB}. With \gofs of 16 and 32 frames, the
+same sequence yields 19 segments of \SI{533}{\milli\second} and 10
+segments of \SI{1067}{\milli\second}, respectively. Each segment
+corresponds to the delivery unit of Section~\ref{sec:model-layer1}: it
+is fetched, checked against its deadline, and either presented in full
+or not presented at all.
 
 \subsection{Volumetric Origin and Stage-1 Impairment}
 \label{sec:sys-stage1}
