@@ -4,39 +4,51 @@
 \subsection{Network Conditions}
 \label{sec:design-network}
 
-Four slices share one origin, one renderer and one encoding of each
-sequence, \gls{ldp} \gof{}=4, and differ only in the impairment
-applied at the origin's egress (Table~\ref{tab:impairments}). Holding
-the encoder fixed across slices, which the three-tier study
-of~\cite{mosaic2026} did not, makes Slice~A, with no added loss or delay, a valid reference
-for B, C and D, and it is the slice from which the ceilings $\qc$ of
-Eq.~\eqref{eq:ceiling}, the clean transfer time $\tau_{\mathrm{dl}}$
-and the packet counts $N_p$ of Section~\ref{sec:model-layer1} are
-measured. Slice~B applies loss only and Slice~C delay only, each at a
-level that produces a graded effect on its own. Slice~D combines a
-delay and a loss level that are each \emph{null} on their own, so that
-any effect it produces is the interaction of Eq.~\eqref{eq:pslow} and
-not the sum of two single-factor effects. The design therefore tests
-Claim~1 across three impaired slices whose misses have three different
-transport origins, loss, delay and their interaction, and tests
-non-separability at the transport level without requiring a
-collapsed combined slice. \todo{Confirm from the campaign scene that
-the content path of all twelve conditions (three sequences $\times$
-A--D) is the \texttt{\_LD\_gof4\_} encode, Slice~A included.}
+The experiment compares four network conditions, which we call
+slices (Table~\ref{tab:impairments}). All slices use the same origin
+server, the same renderer and the same encoding of each sequence,
+\gls{ldp} with a \gof of 4 frames. The only difference between them is
+the impairment applied at the egress of the origin. Keeping the
+encoder fixed is essential, and it is what distinguishes this design
+from the three-tier study of~\cite{mosaic2026}, where each network
+condition was paired with a different encoder configuration.
+
+Slice~A has no added loss or delay and serves as the reference. It is
+also the slice from which we measure the quantities that the model
+takes as given: the ceilings $\qc$ of Eq.~\eqref{eq:ceiling}, the
+clean transfer time $\tau_{\mathrm{dl}}$ and the number of packets per
+unit $N_p$ (Section~\ref{sec:model-layer1}). Slice~B applies only loss
+and Slice~C only delay, each at a level that is sufficient to produce
+a graded effect on its own. Slice~D is different in nature: it
+combines a delay and a loss that are both \emph{harmless} when applied
+alone. Any effect observed on this slice must therefore come from the
+interaction described by Eq.~\eqref{eq:pslow}, and not from the sum of
+two individual effects.
+
+With this design, Claim~1 is tested on three impaired slices in which
+the missed units have three different causes, namely loss, delay and
+their interaction. At the same time, the non-separability of delay and
+loss can be examined at the transport level, without the need for a
+combined slice in which playback collapses. \todo{Confirm from the
+campaign scene that the content path of all twelve conditions (three
+sequences $\times$ A--D) is the \texttt{\_LD\_gof4\_} encode, Slice~A
+included.}
 
 \subsubsection{Slice operating points}
 \label{sec:calibration}
-Each impaired slice is a single operating point on the
-server-to-renderer path, applied with \texttt{netem} on the server's
-egress. The values were chosen by calibration rather than taken from
-a standard. First, the headless transport harness of
-Section~\ref{sec:sys-measurement} mapped the null, graded and
-collapse regions of each impairment for this client (129 sessions,
-verified with qlog and pcap). Then calibration laps in Unity, on the
-rendering machine used by participants with its frame rate capped at
-\SI{33}{fps}, selected the value in each region that produced a
-visible, graded effect. We then position each operating point against
-the standardized 5G QoS characteristics of 3GPP TS~23.501,
+Each impaired slice corresponds to a single operating point on the
+path from the server to the renderer. We chose these values by
+calibration, rather than taking them from a standard, and proceeded in
+two steps. First, we used the headless harness of
+Section~\ref{sec:sys-measurement} to map, for our client, the regions
+in which each impairment has no effect, a graded effect, or causes
+playback to collapse (129 sessions, verified with qlog and packet
+captures). Second, we ran calibration laps in Unity on the rendering
+machine used by the participants, with its frame rate capped at
+\SI{33}{fps}, and selected in each region the value that produced a
+visible but graded effect. Finally, to put the chosen values in
+context, we compared each operating point with the standardized 5G QoS
+characteristics of 3GPP TS~23.501,
 Table~5.7.4-1~\cite{3gpp23501} (Table~\ref{tab:impairments}).
 
 \emph{Slice~B (loss only)} drops 2.5\% of packets with no added
@@ -115,93 +127,110 @@ which is why they were obtained by calibration.
 \label{sec:method}
 
 \subsubsection{Protocol}
-The study follows ITU-T P.910~\cite{p910} with the \gls{acr} method on
-the five-point scale (5~Excellent to 1~Bad); a single-stimulus method
-matches how a viewer consumes a stream and needs no reference
-presentation inside the headset, unlike the double-stimulus methods of
-ITU-R BT.500~\cite{bt500}. The rated attribute is
-stated to participants as the \emph{smoothness of playback} of the
-figure in front of them, not its visual fidelity; the instruction and
-the training clips make the distinction explicit, because the
-impairments under test manifest as freezes and frame skips while
-spatial quality is fixed within a session
-(Section~\ref{sec:model-scope}). Each stimulus is a
-\SI{10}{\second} sequence played twice in a row (\SI{20}{\second}),
-which exceeds the P.910 recommendation to leave time for \gls{6dof}
-exploration without inducing fatigue~\cite{mosaic2026}. A session
-opens with a training phase of about \SI{60}{\second} that shows the
-three sequences on Slice~A so that the top of the scale is anchored
-to the clean presentation, followed by the rated trials: three
-sequences $\times$ four slices (A--D) for every participant, twelve
-trials, in a Latin-square order balanced across participants
-so that no slice systematically follows another; this addresses the
-fixed presentation order of~\cite{mosaic2026}. Ratings are given
-verbally after each trial and entered by the experimenter, keeping
-the participant's hands free and the headset on. A session lasts
-about \SI{30}{\minute} including briefing and fitting.
+The study follows ITU-T P.910~\cite{p910} and uses the \gls{acr}
+method with the five-point scale, from 5 (Excellent) to 1 (Bad). We
+preferred a single-stimulus method over the double-stimulus methods of
+ITU-R BT.500~\cite{bt500} for two reasons: it corresponds to the way a
+viewer actually consumes a stream, and it does not require a reference
+to be presented inside the headset.
+
+Participants are asked to rate the \emph{smoothness of playback} of
+the figure in front of them, and not its visual fidelity. This
+distinction is explained in the instructions and illustrated during
+training, because the impairments under test appear as freezes and
+skipped frames, while the spatial quality remains the same throughout
+a session (Section~\ref{sec:model-scope}).
+
+Each stimulus is a \SI{10}{\second} sequence that is played twice in a
+row. The resulting \SI{20}{\second} is longer than P.910 recommends,
+but it gives participants time to walk around the figure without
+causing fatigue~\cite{mosaic2026}. A session starts with a training
+phase of about one minute, in which the three sequences are shown on
+Slice~A, so that participants associate the top of the scale with the
+clean presentation. The rated trials follow: every participant sees
+the three sequences on the four slices, twelve trials in total. The
+order of the trials follows a Latin square that is balanced across
+participants, so that no slice systematically comes after another;
+this corrects the fixed presentation order of~\cite{mosaic2026}. After
+each trial, the participant gives the rating verbally and the
+experimenter records it, which allows the participant to keep the
+headset on and the hands free. Including the briefing and the fitting
+of the headset, a session takes about 30 minutes.
 
 \subsubsection{Participants and screening}
 \todo{$N = 50$ participants (age range, gender split, prior \gls{vr}
 experience), recruited from \anon[the institution]{UNICAMP} and
 screened for normal or corrected-to-normal vision and absence of
-discomfort during the training phase.} Participants rate in the
-headset, standing, free to move within a \SI{2}{\metre} square;
-head-tracked viewing is part of the stimulus and is not constrained.
-Outlier screening follows ITU-T P.913~\cite{p913}: a participant whose
-ratings deviate from the per-condition mean by more than the
-prescribed bound in more than a quarter of conditions is excluded
-before analysis.
+discomfort during the training phase.} Participants wear the headset
+while standing and are free to move within an area of
+\SI{2}{\metre} by \SI{2}{\metre}. Head-tracked viewing is part of the
+stimulus, so we do not restrict it. To detect outliers, we follow
+ITU-T P.913~\cite{p913}: a participant is excluded before the analysis
+if their ratings deviate from the mean of the condition by more than
+the prescribed bound in more than a quarter of the conditions.
 
 \subsubsection{Ethics}
 The protocol was approved by the institutional research ethics
 committee through the national platform
 (\anon[protocol number withheld for review]{Plataforma Brasil, CAAE
-\todo{number}}); participants gave written informed consent, could
-stop at any time, and were told they could remove the headset at the
-first sign of discomfort. The study complies with the ACM policy on
-research involving human participants.
+\todo{number}}). All participants gave written informed consent. They
+were informed that they could stop at any time and that they should
+remove the headset at the first sign of discomfort. The study complies
+with the ACM policy on research involving human participants.
 
 \subsection{Data Processing and Statistical Analysis}
 \label{sec:design-analysis}
 
 \subsubsection{Opinion scores}
-For each condition (sequence $\times$ slice) we report the mean
-opinion score with a bootstrap 95\% \gls{ci} (10,000 resamples over
-participants). Because \gls{acr} ratings are ordinal, inference uses a
-\gls{clmm} with the rating as ordinal response and participant and
-sequence as random intercepts. A first model with slice as a fixed
-effect establishes that B, C and D each differ from A. The test of
-Claim~1 is a second model with the session's measured $\tlf$ (and
-$\phi$) as covariates: if ratings depend on the network only through
-presentation timing, adding slice identity to this model yields no
-significant improvement (likelihood-ratio test), and sessions with
-$\tlf \approx 0$ on impaired slices are not distinguishable from
-Slice~A. The freeze extension of Section~\ref{sec:model-layer2} is
-the test $\alpha_\phi = 0$ in the same framework.
+For each condition, that is, each combination of sequence and slice,
+we report the mean opinion score together with a 95\% \gls{ci}
+obtained by bootstrap (10,000 resamples over participants). Since
+\gls{acr} ratings are ordinal, the statistical tests are based on a
+\gls{clmm}, with the rating as the ordinal response and with
+participant and sequence as random intercepts.
+
+We fit two models. The first one has the slice as a fixed effect and
+is used to establish whether B, C and D each differ from A. The second
+one is the actual test of Claim~1, and it replaces the slice by the
+values of $\tlf$ and $\phi$ measured in the session. If the ratings
+depend on the network only through the timing of the presentation,
+then adding the identity of the slice to this second model should not
+improve it significantly, which we verify with a likelihood-ratio
+test. For the same reason, sessions on impaired slices in which
+$\tlf \approx 0$ should not be distinguishable from Slice~A. The
+freeze extension of Section~\ref{sec:model-layer2} is tested within
+the same framework, as the hypothesis $\alpha_\phi = 0$.
 
 \subsubsection{Transport telemetry}
-Every rated trial is aligned with the client's per-unit log and
-session counters for the same session, from which $\tlf$ and $\phi$
-are computed as in Eq.~\eqref{eq:tlf}. Slice~A supplies
-$\tau_{\mathrm{dl}}$ and $N_p$ per sequence, the server logs supply
-$r_0$ and $\kappa$ of Eq.~\eqref{eq:recovery}, and the client log
-supplies $f$ and $H$. The four Layer~1 predictions of
-Table~\ref{tab:predictions} are then checked against the logs: the
-pure-delay threshold against the delay scan, $p_{\mathrm{slow}}$
-against the logged slow-unit fraction per session, the Monte Carlo
-$\tlf$ and its spread against the logged $\tlf$ per session, and the
-regime boundary against the sessions that collapsed.
+Every rated trial is paired with the client logs of the same session,
+from which $\tlf$ and $\phi$ are computed according to
+Eq.~\eqref{eq:tlf}. The remaining quantities of Layer~1 are obtained
+as follows: Slice~A provides $\tau_{\mathrm{dl}}$ and $N_p$ for each
+sequence, the server logs provide $r_0$ and $\kappa$ of
+Eq.~\eqref{eq:recovery}, and the client log provides $f$ and $H$.
+With these values, we check the four predictions of
+Table~\ref{tab:predictions} against the logs. The pure-delay threshold
+is compared with the delay scan, and $p_{\mathrm{slow}}$ with the
+fraction of slow units logged in each session. The values of $\tlf$
+obtained by Monte Carlo simulation, including their spread, are
+compared with the values logged per session. Finally, the regime
+boundary is compared with the sessions in which playback collapsed.
 
 \subsubsection{Model fitting and held-out evaluation}
-Layer~2 is fitted on \emph{measured} $\tlf$: with $\qc$ fixed by
-Eq.~\eqref{eq:ceiling} from Slice~A, $\alpha$ is estimated by
-non-linear least squares of Eq.~\eqref{eq:crystal} to the per-session
-ratings, and its 95\% \gls{ci} is obtained by bootstrap over
-participants. Generalization is tested by leave-one-out: $\alpha$ is
-refitted with one slice (or one sequence) withheld and the withheld
-condition is predicted without refitting; we report \gls{plcc},
-\gls{srocc} and \gls{rmse} on the withheld conditions, pooled. The
-same protocol is applied to the regression of Eq.~\eqref{eq:udora},
-refitted on our ratings per sequence, and to a separable model in
-$(d, P)$, so that the comparison with prior forms is at equal data and
-equal held-out protocol rather than against published figures.
+Layer~2 is fitted to the \emph{measured} values of $\tlf$. The
+ceilings $\qc$ are fixed beforehand from Slice~A through
+Eq.~\eqref{eq:ceiling}, so that only $\alpha$ remains to be estimated.
+We estimate it by non-linear least squares of Eq.~\eqref{eq:crystal}
+on the per-session ratings and obtain its 95\% \gls{ci} by bootstrap
+over participants.
+
+To assess how well the model generalizes, we use a leave-one-out
+procedure: $\alpha$ is fitted with one slice, or one sequence,
+withheld, and the withheld condition is then predicted without any
+further fitting. We report the \gls{plcc}, \gls{srocc} and \gls{rmse}
+over all withheld conditions. For a fair comparison with prior work,
+the same procedure is applied to the regression of
+Eq.~\eqref{eq:udora}, refitted on our ratings for each sequence, and
+to a separable model in $(d, P)$. In this way, the three models are
+compared on the same data and under the same protocol, rather than
+against figures published for other datasets.

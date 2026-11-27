@@ -89,16 +89,16 @@ frames remove different durations of content~\cite{mosaic2026}.
 \label{sec:model-layer1}
 
 \subsubsection{Premises and claim}
-Layer~1 rests on two premises. Under \emph{reliable transport}, a lost
-packet never corrupts a decoded unit; it delays the unit's arrival.
-Under \emph{deadline-enforced buffered playout}
-(Section~\ref{sec:sys-edge}), the client keeps one request in flight
-and feeds a decoder that holds about $H$ of content ahead of the
-content clock; each unit has a fixed presentation time, a unit arriving
-slightly late is shown after a brief freeze, and a unit arriving more
-than one period late is skipped. Delay is invisible while the per-unit
-cycle keeps pace with the content clock. From the session counters of
-the client we define
+Layer~1 rests on two premises. The first is \emph{reliable
+transport}: a lost packet never corrupts a decoded unit, it only
+delays the arrival of that unit. The second is \emph{deadline-enforced
+buffered playout} (Section~\ref{sec:sys-edge}). The client keeps one
+request in flight and feeds a decoder that holds about $H$ of content
+ahead of the content clock. Each unit has a fixed presentation time. A
+unit that arrives slightly late is shown after a brief freeze, and a
+unit that arrives more than one period late is skipped. As long as the
+client keeps pace with the content clock, delay is invisible to the
+viewer. Based on the session counters of the client, we define
 \begin{equation}
   \tlf = \frac{\text{units skipped} + \text{units jumped over}}{\text{units due}},
   \qquad
@@ -107,61 +107,70 @@ the client we define
 \end{equation}
 
 \emph{Claim 1.} Perceived smoothness depends on the network only
-through presentation timing, $(\tlf, \phi)$. Delay and loss have no
-perceptual channel of their own: at equal $(\tlf, \phi)$, ratings do
-not depend on whether the misses came from loss, delay or both, and
-impaired sessions with $\tlf \approx 0$ rate like the clean slice.
-Claim~1 is the hypothesis the subjective study tests; the rest of the
-model takes it as given and explains how $\tlf$ arises.
+through the timing of the presentation, that is, through
+$(\tlf, \phi)$. In other words, delay and loss have no perceptual
+channel of their own. For equal values of $(\tlf, \phi)$, the ratings
+should not depend on whether the misses were caused by loss, by delay
+or by both, and impaired sessions in which $\tlf \approx 0$ should be
+rated like the clean slice. Claim~1 is the hypothesis that the
+subjective study tests. The remainder of the model takes it as given
+and explains how $\tlf$ arises.
 
 \subsubsection{When is a unit slow?}
 \label{sec:model-slow}
-Consider one unit. Its fetch takes
+Let us first consider a single unit. The time needed to fetch it is
 \begin{equation}
   t_f = d + \tau_{\mathrm{dl}} + \sum_{i=1}^{n} r_i(d),
   \label{eq:fetch}
 \end{equation}
-the added delay, the clean transfer time and the cost of each of its
-$n$ loss events. The client notices completion at the next render-frame
-boundary and hands the unit on one frame later, so the cycle costs
-$c = f\lceil t_f/f \rceil + f$. The client keeps pace while $c \le T_G$,
-which, since $\lceil t_f/f \rceil$ is an integer, is equivalent to
+which is the sum of the added delay, the clean transfer time and the
+cost of each of its $n$ loss events. The client only notices that a
+fetch has completed at the next render-frame boundary, and it hands
+the unit to the decoder one frame later. One cycle therefore costs
+$c = f\lceil t_f/f \rceil + f$. The client keeps pace with the content
+as long as $c \le T_G$ and, since $\lceil t_f/f \rceil$ is an integer,
+this condition is equivalent to
 \begin{equation}
   t_f \le B_{\mathrm{eff}} = f\left(\left\lfloor \frac{T_G}{f}\right\rfloor - 1\right).
   \label{eq:budget}
 \end{equation}
 With $T_G = \SI{133.3}{\milli\second}$ and $f = \SI{30}{\milli\second}$,
-$B_{\mathrm{eff}} = \SI{90}{\milli\second}$; a continuously polling
-client has $B_{\mathrm{eff}} \to T_G$. Subtracting the parts spent
-before any loss occurs leaves the slack
+the budget is $B_{\mathrm{eff}} = \SI{90}{\milli\second}$; for a
+client that polls continuously, $B_{\mathrm{eff}}$ approaches $T_G$.
+Part of this budget is spent before any loss occurs. What remains is
+the slack
 \begin{equation}
   S(d) = B_{\mathrm{eff}} - \tau_{\mathrm{dl}} - d.
   \label{eq:slack}
 \end{equation}
-Delay therefore acts on its own, before any loss: a unit is slow with
-zero loss once $d > B_{\mathrm{eff}} - \tau_{\mathrm{dl}}$. With
-$\tau_{\mathrm{dl}} \approx$ 35--\SI{39}{\milli\second} this predicts a
-pure-delay threshold of 51--\SI{55}{\milli\second}, with no fitted
-parameter; the calibration scan of Section~\ref{sec:calibration}
-measured 50--\SI{55}{\milli\second}.
+An important consequence is that delay acts on its own, before any
+loss: even without loss, a unit becomes slow as soon as
+$d > B_{\mathrm{eff}} - \tau_{\mathrm{dl}}$. With
+$\tau_{\mathrm{dl}}$ between 35 and \SI{39}{\milli\second}, the model
+predicts a pure-delay threshold of 51 to \SI{55}{\milli\second}
+without any fitted parameter. The calibration scan of
+Section~\ref{sec:calibration} measured 50 to \SI{55}{\milli\second}.
 
-The number of loss events per unit is $n \sim \mathrm{Poisson}(\mu)$,
-$\mu = P N_p$, the Poisson approximation to $\mathrm{Binomial}(N_p, P)$
-at $P \le 1\%$. Each loss costs detection
-and retransmission, both scaling with the round-trip time
-(Eq.~\eqref{eq:pto}), and a congestion-window cut (NewReno,
-$\beta = 0.7$) that an application-limited sender does not regrow
-before the next unit, so one loss also slows the units that follow. We
-fold all of this into one effective per-loss cost,
+We now turn to loss. The number of loss events in a unit is modeled
+as $n \sim \mathrm{Poisson}(\mu)$ with $\mu = P N_p$, which
+approximates $\mathrm{Binomial}(N_p, P)$ well for $P \le 1\%$. Each
+loss has two costs. The first is the time to detect and retransmit the
+packet, which scales with the round-trip time (Eq.~\eqref{eq:pto}).
+The second is the reduction of the congestion window (NewReno,
+$\beta = 0.7$). Since the sender is application-limited, the window
+does not grow back before the next unit, so a single loss also slows
+down the units that follow. We combine both costs into one effective
+cost per loss,
 \begin{equation}
   r(d) = r_0 + \kappa d,
   \label{eq:recovery}
 \end{equation}
-with $r_0$ and $\kappa$ estimated from the server transport logs, not
-from ratings. Because the window effect spans units, $r$ is an
-effective quantity and this stage is a per-unit approximation of a
-process with short memory. With $K(d) = \lfloor S(d)/r(d) \rfloor$
-losses absorbable per unit, the probability that a unit is slow is
+where $r_0$ and $\kappa$ are estimated from the transport logs of the
+server, and not from the ratings. Since the effect of the window spans
+several units, $r$ should be understood as an effective quantity, and
+this stage as a per-unit approximation of a process with short memory.
+A unit can absorb $K(d) = \lfloor S(d)/r(d) \rfloor$ losses within its
+slack, so the probability that it is slow is
 \begin{equation}
   p_{\mathrm{slow}}(d,P) =
   \begin{cases}
@@ -170,118 +179,133 @@ losses absorbable per unit, the probability that a unit is slow is
   \end{cases}
   \label{eq:pslow}
 \end{equation}
-Delay enters twice (it shrinks $S$ and raises $r$); loss enters once
-(through $\mu$).
+Note that delay enters this expression twice, since it both reduces
+$S$ and increases $r$, whereas loss enters only once, through $\mu$.
 
 \subsubsection{From slow units to skips}
 \label{sec:model-drain}
-A slow unit is not yet a skip. The decoder's lead over the content
-clock evolves as
+A slow unit does not necessarily lead to a skip, because the decoder
+holds some content in advance. The lead of the decoder over the
+content clock evolves as
 \begin{equation}
   L_{k+1} = \min\big(H,\; L_k + T_G - c_k\big),
   \label{eq:drain}
 \end{equation}
-and a unit is skipped once the lead has drained past one period. This
-is a reflected random walk with drift $T_G - \mathbb{E}[c]$, which
-yields two regimes. In the \emph{graded} regime
-($\mathbb{E}[c] < T_G$), isolated slow units are absorbed; skips occur
-only when a run of slow units drains the lead, so they arrive in blocks
-and sessions at identical settings differ widely (the calibration
-measured 6\% and 55\% at one setting). In the \emph{collapse} regime
-($\mathbb{E}[c] \ge T_G$), the lead drains in about
-$H/(\mathbb{E}[c] - T_G)$ units and does not recover; for pure delay
-the boundary $\mathbb{E}[c] = T_G$ reduces to the threshold of
-Section~\ref{sec:model-slow}. The map from $p_{\mathrm{slow}}$ to
-$\tlf$ has no closed form, since it depends on $H$ and on the skip
-policy. Layer~1 therefore uses Eq.~\eqref{eq:pslow} to locate the
-regimes and explain the interaction, reproduces $\tlf$ by Monte Carlo
-simulation of Eq.~\eqref{eq:drain}, and hands the \emph{measured}
-$\tlf$ of each session to Layer~2.
+and a unit is skipped once this lead has been drained by more than
+one period. This process is a reflected random walk with drift
+$T_G - \mathbb{E}[c]$, and it gives rise to two regimes. In the
+\emph{graded} regime, where $\mathbb{E}[c] < T_G$, isolated slow units
+are absorbed by the lead. Skips only occur when several slow units in
+a row drain it, so they tend to arrive in blocks, and sessions under
+identical settings can differ widely; in the calibration we measured
+6\% and 55\% at the same setting. In the \emph{collapse} regime, where
+$\mathbb{E}[c] \ge T_G$, the lead is drained in about
+$H/(\mathbb{E}[c] - T_G)$ units and does not recover. For pure delay,
+the boundary between the two regimes coincides with the threshold of
+Section~\ref{sec:model-slow}.
+
+The relation between $p_{\mathrm{slow}}$ and $\tlf$ has no closed
+form, since it depends on $H$ and on the skip policy. For this reason,
+Layer~1 is used in three ways. Equation~\eqref{eq:pslow} locates the
+regimes and explains the interaction; a Monte Carlo simulation of
+Eq.~\eqref{eq:drain} reproduces $\tlf$; and the value of $\tlf$
+\emph{measured} in each session is what is passed to Layer~2.
 
 \subsubsection{Non-separability and delivery-unit size}
 \label{sec:model-interaction}
-Equation~\eqref{eq:pslow} is a Poisson tail whose cutoff $K$ depends
-on delay and whose mean $\mu$ depends on loss. Its mixed derivative
-$\partial^2 p_{\mathrm{slow}}/\partial d\,\partial P$ is non-zero,
-whereas a separable model, additive or multiplicative in $d$ and $P$,
-requires it to vanish. The operating points of
-Section~\ref{sec:design-network} make this concrete: delay alone at
-\SI{9}{\milli\second} leaves $S \approx \SI{44}{\milli\second}$, below
-threshold, so no misses; loss alone at the chosen rate gives
-$\mu < 1$, so no misses at LAN delay; together, 58--90\% of units are
-late, where the additive prediction is zero. For $\mu \approx 0.25$ to
-produce that, one loss must cost more than the whole slack;
-retransmission at \SI{9}{\milli\second} does not, the window cut does,
-which is why $r(d)$ is effective rather than nominal. The delivery-unit
-size enters through the budget: $B_{\mathrm{eff}}$ and $S$ grow with
-$G$ while $r(d)$ does not, so a larger \gof absorbs more losses per
-unit. The present study fixes $G = 4$, so this prediction rests on the
-earlier \gls{ra} and \gls{ldp} measurements~\cite{mosaic2026} and is
-stated, not retested (Section~\ref{sec:conclusion}).
+Equation~\eqref{eq:pslow} is the tail of a Poisson distribution in
+which the cutoff $K$ depends on the delay and the mean $\mu$ depends
+on the loss. Its mixed derivative
+$\partial^2 p_{\mathrm{slow}}/\partial d\,\partial P$ is therefore
+non-zero, whereas any separable model, whether additive or
+multiplicative in $d$ and $P$, requires it to vanish. The operating
+points of Section~\ref{sec:design-network} illustrate this. A delay of
+\SI{9}{\milli\second} alone leaves a slack of about
+\SI{44}{\milli\second}, so no unit is slow. The chosen loss rate alone
+gives $\mu < 1$, and at LAN delay no unit is slow either. When the two
+are combined, however, 58 to 90\% of the units are late, where an
+additive model predicts none. For this to happen with
+$\mu \approx 0.25$, a single loss must cost more than the entire
+slack. Retransmission at \SI{9}{\milli\second} cannot explain such a
+cost, but the reduction of the congestion window can, which is why
+$r(d)$ is an effective rather than a nominal cost.
+
+The size of the delivery unit enters the model through the budget.
+Both $B_{\mathrm{eff}}$ and $S$ grow with $G$, whereas $r(d)$ does
+not, so a larger \gof can absorb more losses per unit. Since the
+present study fixes $G = 4$, this prediction relies on the earlier
+measurements with \gls{ra} and \gls{ldp}~\cite{mosaic2026}; it is
+stated here but not retested (Section~\ref{sec:conclusion}).
 
 \subsection{Layer 2: Perceptual Model}
 \label{sec:model-layer2}
 
-Layer~2 maps $\tlf$ to the mean opinion score of the rated attribute.
-Let $M(\tlf)$ be the expected rating on the five-point \gls{acr}
-scale, with $M(0) = M_{0,c}$, the clean-reference rating of content
-$c$, and $M \to 1$ as playout vanishes. The IQX hypothesis of Fiedler
-et al.~\cite{fiedler2010} gives the shape: sensitivity to an
-impairment is proportional to the quality headroom above the floor,
-$\mathrm{d}M/\mathrm{d}\tlf = -\alpha (M - 1)$. Integrating with
-$M(0) = M_{0,c}$ and normalizing the ceiling to the scale,
-$\qc = (M_{0,c} - 1)/4 \in (0, 1]$,
+Layer~2 relates $\tlf$ to the mean opinion score of the rated
+attribute. Let $M(\tlf)$ denote the expected rating on the five-point
+\gls{acr} scale. Two boundary conditions apply: without skips the
+rating equals the clean-reference rating of content $c$,
+$M(0) = M_{0,c}$, and it tends to 1 as playout vanishes. For the shape
+of the curve between these two points, we adopt the IQX hypothesis of
+Fiedler et al.~\cite{fiedler2010}, according to which the sensitivity
+to an impairment is proportional to the quality that remains above the
+floor, $\mathrm{d}M/\mathrm{d}\tlf = -\alpha (M - 1)$. Integrating
+this relation with $M(0) = M_{0,c}$, and expressing the ceiling on a
+normalized scale as $\qc = (M_{0,c} - 1)/4 \in (0, 1]$, we obtain
 \begin{equation}
   \crystalmodel.
   \label{eq:crystal}
 \end{equation}
-This is the \crystal model. The 1 and 4 are the \gls{acr} scale; $\qc$
-is read off Slice~A, where $\tlf = 0$ and the equation collapses to
-$1 + 4\qc$ identically,
+This is the \crystal model. The constants 1 and 4 simply reflect the
+\gls{acr} scale. The ceiling $\qc$ is not fitted: it is read directly
+from Slice~A, where $\tlf = 0$ and the model reduces to $1 + 4\qc$,
 \begin{equation}
-  \qc = \frac{\mosm_{A,c} - 1}{4};
+  \qc = \frac{\mosm_{A,c} - 1}{4}.
   \label{eq:ceiling}
 \end{equation}
-and $\alpha$ is the single fitted parameter, with the reading
-$\tlf_{1/2} = \ln 2/\alpha$, the skip fraction at which perceived
-smoothness has lost half its headroom. Because the clean slice is
-rendered without stalls, the three $\qc$ are expected to be close to
-one and statistically indistinguishable, in which case
-Eq.~\eqref{eq:crystal} is a one-parameter curve shared by all content.
-Objective fidelity does not enter the equation: spatial quality is
-fixed within a session and has no bearing on perceived smoothness, so
-a coefficient on \pcqm would only absorb variance that belongs to
-content.
+The only fitted parameter is therefore $\alpha$. It has a direct
+interpretation through $\tlf_{1/2} = \ln 2/\alpha$, the skip fraction
+at which the perceived smoothness has lost half of its headroom. Since
+the clean slice is rendered without stalls, we expect the three
+ceilings to be close to one and statistically indistinguishable, in
+which case Eq.~\eqref{eq:crystal} becomes a single one-parameter curve
+shared by all contents. Note that no objective fidelity metric appears
+in the model. The spatial quality is constant within a session and
+does not affect the perceived smoothness, so a coefficient on \pcqm
+would only capture differences that belong to the content.
 
-\emph{Freeze extension.} We also fit
-$1 + 4\qc\,e^{-\alpha\tlf - \alpha_\phi \phi}$ and test
+\emph{Freeze extension.} In addition to the base model, we fit
+$1 + 4\qc\,e^{-\alpha\tlf - \alpha_\phi \phi}$ and test whether
 $\alpha_\phi = 0$. If freezes carry no weight beyond skips, the base
-model stands; if they do, $\alpha_\phi$ is reported and Claim~1 holds
-in its two-variable form either way. This test is specified before
+model is sufficient. If they do, we report $\alpha_\phi$, and Claim~1
+still holds in its two-variable form. This test was specified before
 data collection.
 
 Compared with Eq.~\eqref{eq:udora}, which fits delay and loss directly
-with per-level coefficients, \crystal moves the explanatory burden into
-a measured variable and leaves one constant to be learned from people.
-The two layers are falsifiable separately: Layer~1 predicts logged
-quantities from settings and clean-slice telemetry and can be checked
-without any rating; Layer~2 is fitted on measured $\tlf$, so an error
-in Layer~1 cannot be hidden by $\alpha$.
+with separate coefficients for each quality level, \crystal moves the
+explanation into a measured variable and leaves a single constant to
+be learned from the participants. An advantage of this structure is
+that the two layers can be falsified separately. Layer~1 predicts
+logged quantities from the network settings and the telemetry of the
+clean slice, so it can be checked without any rating. Layer~2 is
+fitted on the measured $\tlf$, so an error in Layer~1 cannot be
+compensated by $\alpha$.
 
 \subsection{Predictions}
 \label{sec:model-predictions}
-Layer~1 makes four predictions, each checked against logs without a
-rater (Table~\ref{tab:predictions}); Layer~2 is checked against
-ratings. The subjective study tests Claim~1 in two forms. First, across
-the impaired slices of Section~\ref{sec:design-network}, ratings fall
-on one curve in $\tlf$: once $\tlf$ (and $\phi$) are accounted for,
-slice identity explains no further variance. Second, the single
-$\alpha$ fitted on a subset of conditions predicts held-out conditions
-without refitting, at a held-out \gls{plcc} exceeding the 0.57--0.66
-of Eq.~\eqref{eq:udora}. Non-separability of delay and loss is a
-Layer~1 prediction: the combined slice~D is built from a delay and a
-loss level that are each null on their own
-(Section~\ref{sec:calibration}).
+Layer~1 makes four predictions, which are listed in
+Table~\ref{tab:predictions}. Each of them can be checked against the
+logs, without involving any rater. Layer~2, in turn, is checked
+against the ratings, and the subjective study tests Claim~1 in two
+ways. First, the ratings of the impaired slices of
+Section~\ref{sec:design-network} should fall on a single curve in
+$\tlf$: once $\tlf$ and $\phi$ are taken into account, the identity of
+the slice should explain no further variance. Second, a single
+$\alpha$ fitted on a subset of the conditions should predict the
+remaining ones without refitting, with a held-out \gls{plcc} above the
+0.57 to 0.66 reported for Eq.~\eqref{eq:udora}. The non-separability
+of delay and loss is itself a prediction of Layer~1, and it is
+examined with Slice~D, which combines a delay and a loss that are each
+harmless on their own (Section~\ref{sec:calibration}).
 
 \begin{table}[t]
   \caption{Layer~1 predictions and how each is checked.}
@@ -300,16 +324,17 @@ loss level that are each null on their own
   \end{tabularx}
 \end{table}
 
-The model's assumptions, in order of entry, are: loss produces no
-visual artifact (reliable transport); delay is invisible while the
-per-unit cycle keeps pace (buffered deadline playout); perceived
-smoothness depends on the network only through $(\tlf, \phi)$
-(Claim~1, tested); the IQX sensitivity law (inherited; carries the one
-fitted constant); independent, Poisson-approximated loss; an affine
-effective recovery cost in $d$ with measured parameters; a per-unit
-budget set by the client's render frame, logged per session and held
-constant across participants; and skips arising from a buffer drain
-rather than from independent per-unit failures, with $\tlf$ measured
-per session. Only the third is new, and only the fourth carries a
-fitted constant; the last two are client properties, so the results
-transfer to clients with the same frame and buffer.
+For clarity, we summarize the assumptions of the model in the order
+in which they were introduced. (i)~Under reliable transport, loss
+produces no visual artifact. (ii)~Under buffered deadline playout,
+delay is invisible as long as the client keeps pace. (iii)~Perceived
+smoothness depends on the network only through $(\tlf, \phi)$, which
+is Claim~1. (iv)~Sensitivity follows the IQX law. (v)~Losses are
+independent and Poisson-distributed. (vi)~The effective recovery cost
+is affine in $d$, with measured parameters. (vii)~The per-unit budget
+is set by the render frame of the client, which is logged per session
+and held constant across participants. (viii)~Skips arise from the
+drain of a buffer, and not from independent failures of single units.
+Among these, only (iii) is new and is the one tested here, and only
+(iv) carries a fitted constant. The last two are properties of the
+client, so the results transfer to clients with the same frame and buffer.

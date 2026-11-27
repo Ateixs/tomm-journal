@@ -1,18 +1,25 @@
 \section{System Implementation}
 \label{sec:system}
 
-The experiments run on the \mosaic pipeline~\cite{mosaic2026}, rebuilt
-for this study. Figure~\ref{fig:architecture} shows the complete
-pipeline in four lanes, from content preparation to the headset, and
-marks every component as new, as an upstream component we patched, or
-as upstream software used unmodified; the Online
-Appendix\ifappendix{} (Table~\ref{tab:adaptations})\fi{} lists the
-upstream baseline of each component, the change made and its reason. Open reference software was reused
-wherever possible and changed only where a hard constraint forced it.
-Stage~1 carries \vpcc content from the origin to the edge renderer
-over \quic and is the only stage that is impaired; Stage~2 casts the
-rendered stereo frames to the headset over a private \fiveg network and
-is identical across conditions.
+The experiments were conducted on the \mosaic
+pipeline~\cite{mosaic2026}, which we rebuilt for this study.
+Figure~\ref{fig:architecture} gives an overview of the complete
+pipeline, organized in four lanes that go from content preparation to
+the headset. The figure also indicates the origin of each component:
+whether it is new, an existing component that we patched, or existing
+software used without modification. Our approach was to reuse open
+reference software wherever possible and to change it only where a
+hard constraint left no alternative. The Online
+Appendix\ifappendix{} (Table~\ref{tab:adaptations})\fi{} lists, for
+each component, the upstream baseline, the change we made and the
+reason for it.
+
+The pipeline has two transport stages. In Stage~1, the \vpcc content
+travels from the origin server to the edge renderer over \quic; this
+is the only stage where impairment is applied. In Stage~2, the edge
+renderer casts the rendered stereo frames to the headset over a
+private \fiveg network, and this stage is kept identical in all
+conditions.
 
 \begin{figure}[t]
   \centering
@@ -200,86 +207,108 @@ or not presented at all.
 \label{sec:sys-stage1}
 
 \subsubsection{Origin server}
-ISO/IEC 23090-10 carries \vpcc as time-bounded HTTP
-objects~\cite{v3ccarriage}; we keep this object model and
-fetch each \gof over \gls{http3}, which avoids the cross-object
-head-of-line blocking of \gls{tcp} and is the transport a deployed
-service would most plausibly use (40.9\% of public web sites advertised
-\gls{http3} in October 2026~\cite{w3techs2026}). We serve the segments as
-static files with Caddy~2.11.1 on an Ubuntu~24.04 virtual machine,
-over \gls{http3} with \gls{tls}~1.3. Its \quic stack, quic-go~0.59, uses
-a NewReno-style congestion controller with a multiplicative decrease of
-0.7 and an initial window of 32 packets. We run one Caddy instance that listens on
-one \gls{udp} port per slice, so all slices share the origin, content
-and \gls{tls} configuration and differ only in the impairment of their
-port. The client issues one GET per \gof; Caddy writes each body in
-\SI{32}{KiB} chunks, each leaving as about 24 packets with up to
-\SI{1419}{B} of \quic payload, so a \gof{}=4 segment spans 486, 517
-and 471 packets at the median for Soldier, Longdress and ThaiDancer and
-is sent in about 35--\SI{39}{\milli\second} on the clean slice.
+The \vpcc carriage standard, ISO/IEC 23090-10, delivers the content as
+a sequence of time-bounded HTTP objects~\cite{v3ccarriage}. We kept
+this object model and fetch each \gof as one object over \gls{http3}.
+There are two reasons for this choice. First, over \gls{tcp} a lost
+packet blocks everything behind it on the connection, so a loss in one
+\gof would also delay the next; \quic streams are independent and
+avoid this coupling. Second, \gls{http3} is the transport that a
+deployed service would most likely use: in October 2026, 40.9\% of
+public web sites already advertised it~\cite{w3techs2026}.
+
+The segments are served as static files by Caddy~2.11.1, running on an
+Ubuntu~24.04 virtual machine with \gls{tls}~1.3. Caddy relies on the
+quic-go~0.59 \quic stack, whose congestion controller follows NewReno,
+with a multiplicative decrease of 0.7 and an initial window of 32
+packets. A single Caddy instance listens on one \gls{udp} port per
+slice. In this way, all slices share the same server, content and
+\gls{tls} configuration, and the only difference between them is the
+impairment applied to their port. The client requests one \gof at a
+time. At a \gof of 4 frames, a segment spans 486, 517 and 471 packets
+at the median for Soldier, Longdress and ThaiDancer, respectively, each
+carrying up to \SI{1419}{B} of \quic payload, and the server sends it
+in about 35 to \SI{39}{\milli\second} on the clean slice.
 
 \subsubsection{Impairment chain}
-We apply impairment on the egress of the server interface (MTU
-\SI{1450}{B}), so only the server-to-renderer direction is impaired;
-requests and acknowledgments travel unimpaired. An HTB root classifies
-packets by \gls{udp} source port into one class per slice (5001 clean,
-A; 5002 loss only, B; 443 delay only, C; 5003 delay and loss, D), and
-each impaired class chains a token bucket filter and a \texttt{netem}
-queue that applies the slice's loss probability $p$, its one-way delay
-$\ell$, or both. Delay is constant and without jitter, so
-\texttt{netem} does not reorder packets. One script holds all four chains and resets their counters, and after
-every measurement lap we compare the \texttt{netem} drop counters with
-the configured loss.
+Impairment is applied with Linux traffic control on the egress
+interface of the server. It therefore affects only the direction from
+the server to the renderer, while requests and acknowledgments travel
+unimpaired. Packets are first classified by their \gls{udp} source
+port, so that each slice has its own class: port 5001 for the clean
+slice~A, 5002 for the loss-only slice~B, 443 for the delay-only
+slice~C, and 5003 for the combined slice~D. Each impaired class then
+passes through a token bucket filter followed by a \texttt{netem}
+queue, which applies the loss probability $p$ of the slice, its
+one-way delay $\ell$, or both. The delay is constant, with no jitter,
+so that \texttt{netem} does not reorder packets. A single script
+configures the four chains and resets their counters. After every
+measurement lap, we compared the drop counters of \texttt{netem} with
+the configured loss to confirm that the intended impairment was
+actually applied.
 
 \subsubsection{Transport confounds}
 \label{sec:sys-confounds}
-Before calibration we found and removed six effects that produced loss
-or delay we had not configured, each of which, on its own, created a
-loss cliff that looked like a property of \vpcc over \quic. Two were
-spurious losses: generic segmentation offload in quic-go and the
-twelve transmit queues of the virtual interface each reordered packets
-within a flow, and because the client acknowledges every packet at
-once, the server's reordering threshold declared the late packets lost
-and cut its congestion window by 0.7 each time; in a \SI{30}{\second}
-session 364 of 367 declared losses were spurious, and the window
-stayed near \SI{30}{kB} instead of growing past \SI{1}{MB}. Three were
-in the impairment chain itself: a \texttt{netem} queue without a
+Before calibrating the slices, we verified that the path introduced no
+loss or delay other than what we configured. This turned out not to be
+the case: we found six such effects, and each of them, on its own,
+produced a sharp loss cliff that could easily have been mistaken for a
+property of \vpcc over \quic.
+
+Two of the effects were spurious losses. Segmentation offload in
+quic-go and the twelve transmit queues of the virtual network
+interface both reordered packets within a flow. Since the client
+acknowledges every packet immediately, the server interpreted the late
+packets as lost and reduced its congestion window each time. In one
+\SI{30}{\second} session, 364 of the 367 losses declared by the server
+were spurious, and the congestion window remained near \SI{30}{kB}
+instead of growing beyond \SI{1}{MB}. Three other effects came from
+the impairment chain itself. A \texttt{netem} queue without a
 rate-limited parent dropped about seven times fewer packets than
-configured, a token bucket rounded below one packet rate-limited a
-third of the packets on the delay chains, and the default queue
-overflowed at \SI{20}{\milli\second} of delay. The sixth was the path:
-a VPN that had fallen back to \gls{tcp} added a 99th-percentile
-round-trip time of \SI{33}{\milli\second} under load. We disabled
-offload, pinned one transmit queue, gave each \texttt{netem} queue a
-token-bucket parent with a burst above one packet and a larger limit,
-and moved the renderer onto an isolated VLAN with a 90th-percentile
-round-trip time of 1--\SI{2}{\milli\second}. After these corrections,
-the only packets declared lost on slices A and C are path-MTU probes,
-the losses on slices B and D match the \texttt{netem} drop counters
-(1.005\% measured for 1\% configured), and every lap is preceded by 60
-probes that must arrive without loss within \SI{5}{\milli\second}.
+configured; a token bucket that was rounded to less than one packet
+throttled a third of the packets on the delay chains; and the default
+queue length overflowed at \SI{20}{\milli\second} of delay. The last
+effect was the path: a VPN that had fallen back to \gls{tcp} raised
+the 99th percentile of the round-trip time to \SI{33}{\milli\second}
+under load.
+
+To remove these effects, we disabled segmentation offload, restricted
+the interface to one transmit queue, gave each \texttt{netem} queue a
+token-bucket parent with a sufficient burst and queue length, and
+moved the renderer to an isolated VLAN, where the 90th percentile of
+the round-trip time is 1 to \SI{2}{\milli\second}. After these
+corrections, the only packets declared lost on slices A and C are
+path-MTU probes, and the losses on slices B and D match the
+\texttt{netem} counters (1.005\% measured for 1\% configured). In
+addition, every lap is preceded by 60 probes, all of which must arrive
+without loss and within \SI{5}{\milli\second}.
 
 \subsubsection{Server-side measurement}
-During calibration laps quic-go writes one qlog trace per connection
-and \texttt{tcpdump} records every datagram after the queueing
-disciplines. Because \quic encrypts its stream framing, neither source
-alone attributes a datagram to a \gof; matching qlog sent-packet events
-to captured datagrams by order and size pairs 99.997\% of the packets,
-and the joined trace gives, per \gof, the request time, first and last
-transmission, the acknowledgment time of every packet, the packet
-count, the retransmitted bytes and the congestion window. qlog is
-disabled during participant sessions.
+During the calibration laps, we recorded two traces on the server: a
+qlog trace per connection, written by quic-go, and a packet capture
+taken after the queueing disciplines. Neither of them is sufficient
+alone. Since \quic encrypts its stream framing, the capture cannot
+tell which \gof a packet belongs to, whereas the qlog only reports
+what the sender believes it sent. We therefore matched the two by
+packet order and size, which pairs 99.997\% of the packets. The joined
+trace provides, for every \gof, the request time, the first and last
+transmission, the time at which each packet was acknowledged, the
+number of packets, the retransmitted bytes and the congestion window.
+The qlog output is disabled during the sessions with participants.
 
 \subsection{Edge Renderer}
 \label{sec:sys-edge}
 
 The edge renderer is a Windows~11 workstation with an NVIDIA RTX~4070
-running Unity~6. The 5G-MAG decoder decodes \gls{hevc} with NVIDIA
-CUVID and hands its output over through OpenGL, so Unity must run with
-the OpenGLCore graphics API. This single requirement shapes the
-renderer lane of Figure~\ref{fig:architecture}: transport, decoder
-input and \gls{vr} output were each rebuilt around a decoder that only
-speaks OpenGL. Diagrams of the four components are in the Online
+graphics card, running Unity~6. One constraint shaped its entire
+design. The 5G-MAG decoder decodes \gls{hevc} on the GPU with NVIDIA
+CUVID and delivers its output through OpenGL, which forces Unity to
+run with the OpenGLCore graphics API. As a consequence, the transport,
+the input of the decoder and the \gls{vr} output all had to be rebuilt
+around a decoder that only works with OpenGL. The result is the set of
+four components in the renderer lane of Figure~\ref{fig:architecture},
+which we describe below. Detailed diagrams of these components are
+provided in the Online
 Appendix\ifappendix{} (Figures~\ref{fig:contrib-plugin},
 \ref{fig:contrib-decoder} and~\ref{fig:contrib-gldx})\fi.
 
@@ -288,63 +317,85 @@ Appendix\ifappendix{} (Figures~\ref{fig:contrib-plugin},
 \label{sec:sys-scheduler}
 \label{sec:sys-decoder}
 \label{sec:sys-gldx}
-\emph{HTTP/3 client.} A native plugin built on lsquic, with BoringSSL
-linked statically, opens one \quic connection per session and sends
-each \gof request on a new bidirectional stream; requests return at
-once and are polled once per Unity frame. A body shorter than its
-announced length is reported as an error, so a truncated \gof never
-reaches the decoder, and a cancel sends \texttt{STOP\_SENDING} while
-the connection and its congestion window survive. Cancellation is what
-makes graded impairment possible: our first client, one \texttt{curl}
-process per \gof, could not abort a late download, so abandoned
-transfers consumed about two thirds of the bandwidth and any loss
-turned into collapse. The plugin also exports the connection's
-\gls{rtt}, congestion window and loss counters.
+\emph{HTTP/3 client.} Our first client launched one \texttt{curl}
+process for each \gof. This approach had an important limitation: a
+download that was already late could not be aborted, so abandoned
+transfers kept consuming about two thirds of the bandwidth, and any
+loss quickly led to a complete collapse of playback. We therefore
+replaced it with a native plugin based on the lsquic library. The
+plugin opens a single \quic connection per session and sends each
+\gof request on a new stream of that connection. Requests return
+immediately and are polled once per Unity frame. When a request is
+canceled, only its stream is reset, while the connection and its
+congestion window are preserved. This ability to cancel is what makes
+graded impairment possible in our experiments. The plugin also checks
+the length of every received body, so that a truncated \gof never
+reaches the decoder, and it exposes the round-trip time, congestion
+window and loss counters of the connection.
 
-\emph{Deadline scheduler.} Playout runs on a content clock that is
-anchored at the first push and never paused, so the player does not
-rebuffer (Figure~\ref{fig:contrib-scheduler}). With
-$D = \SI{133.3}{\milli\second}$ the \gof period, \gof~$n$ is due at
-$E_n = T_a + nD$. Per slot the scheduler keeps one request in flight,
-aborts it at $E_n + D$, waits while the decoder input holds two or more
-\gofs, and classifies a completed \gof by its lag: up to
-\SI{33}{\milli\second} is on time, up to \SI{133}{\milli\second} is late
-but pushed, beyond that it is dropped and the scheduler skips ahead to
-the \gof whose slot contains the current content time. One request in
-flight maps each \gof's delivery time directly onto its deadline; with
-four in flight the client ran about \SI{600}{\milli\second} ahead and
-hid the network. Timestamps are quantized to the Unity frame
-(\SI{30.3}{\milli\second}), so a fetch must finish within three frames
-of the \SI{133}{\milli\second} slot (Eq.~\eqref{eq:budget}). An
-integrity check walks the \gls{v3c} units of every body before it is
-pushed, and the scheduler logs one row per \gof and per-session counts
-of on-time, late, lost and skipped \gofs, the counters of
-Eq.~\eqref{eq:tlf}.
+\emph{Deadline scheduler.} The scheduler decides when each \gof is
+requested and what happens to it once it arrives
+(Figure~\ref{fig:contrib-scheduler}). Playout follows a content clock
+that starts when the first \gof is pushed to the decoder and is never
+paused afterwards, which means that the player does not rebuffer. If
+$D = \SI{133.3}{\milli\second}$ is the duration of a \gof and $T_a$
+the start of the clock, \gof~$n$ is due at $E_n = T_a + nD$. The
+scheduler keeps one request in flight at a time and waits while the
+decoder already holds two or more \gofs. When a \gof completes, it is
+classified according to how late it is. A \gof that is at most
+\SI{33}{\milli\second} late is considered on time. A \gof that is up
+to \SI{133}{\milli\second} late is still pushed to the decoder, and
+the viewer sees a brief freeze. Beyond that, the \gof is dropped and
+the scheduler skips ahead to the \gof that corresponds to the current
+content time. A request that is still incomplete at $E_n + D$ is
+canceled and treated in the same way.
 
-\emph{Decoder input and teardown.} The 5G-MAG decoder
-plugin~\cite{fivegmag} receives segments only through a \gls{dash}
-client in a separate DLL. We replaced that DLL with one of the same
-name and exports that holds a bounded FIFO: Unity pushes one complete
-\gof per call and the decoder thread blocks until one is available, so
-\gofs reach the decoder from memory under our deadline policy and the
-decoder is unchanged. We modified the decoder itself in one place: a
-session that ended after starved delivery froze on teardown because
-video threads parked on an empty input never observed the finish flag;
-pushing an empty packet per stream before the join, as the audio path
-already does, removed the hang, and the fix was reported upstream. The
-decoder is restarted between conditions, which permits a fully
+We chose to keep a single request in flight because a deeper prefetch
+hides the network: with four requests in flight, the client ran about
+\SI{600}{\milli\second} ahead of the content clock, and a slow fetch
+went unnoticed. With one request, the delivery time of each \gof
+translates directly into its deadline. It should be noted that all
+timestamps are quantized to the Unity frame of
+\SI{30.3}{\milli\second}, so in practice a fetch must complete within
+three frames (Eq.~\eqref{eq:budget}). Before a \gof is pushed, the
+scheduler also verifies that its body is a complete \gls{v3c} sample
+stream. Finally, it logs one row per \gof and, for each session, the
+number of on-time, late, lost and skipped \gofs, from which the
+quantities of Eq.~\eqref{eq:tlf} are computed.
+
+\emph{Decoder input and teardown.} The decoder plugin of the 5G-MAG
+platform~\cite{fivegmag} expects to receive its segments from a
+\gls{dash} client, which is shipped as a separate library. To feed the
+decoder under our own deadline policy, we replaced this library with
+one that has the same name and interface but contains a simple
+bounded queue. Unity pushes one complete \gof into the queue at a
+time, and the decoder thread waits until one is available. The decoder
+itself does not need to be changed for this. We did, however, have to
+fix one problem in the decoder. When a session ended after a period in
+which few \gofs had arrived, Unity froze during shutdown, because the
+video decoding threads were waiting on an empty input and never
+noticed the request to stop. Sending an empty packet to each video
+stream before stopping, as the audio path of the same decoder already
+does, solved the problem, and we reported the fix upstream. The
+decoder is restarted between conditions, which also allows a fully
 randomized presentation order.
 
-\emph{Presentation.} In OpenGLCore, Unity's XR plug-in submits OpenGL
-images through OpenXR, which the SteamVR runtime silently rejects. We
-disabled every XR loader and wrote a native plugin that shares one
-Direct3D~11 texture per eye with OpenGL through
-\texttt{WGL\_NV\_DX\_interop2}, copies each eye target into it on the
-GPU, and submits both to the OpenVR compositor, reading head and eye
-poses back for Unity's cameras. Frames never leave the GPU; the
+\emph{Presentation.} The last component delivers the rendered frames
+to the headset runtime. With OpenGLCore, Unity submits OpenGL images
+through OpenXR, but the SteamVR runtime rejects them without reporting
+any error, and the headset remains black. Since the decoder prevents
+us from switching Unity to Direct3D, we disabled the OpenXR path
+altogether and wrote a native plugin that submits the frames directly
+to OpenVR. For each eye, the plugin creates a Direct3D~11 texture that
+is shared with OpenGL through the \texttt{WGL\_NV\_DX\_interop2}
+extension. In every frame, it copies the image of each eye into the
+shared texture and submits both textures to the compositor; in the
+opposite direction, it reads the head and eye poses and applies them
+to the cameras in Unity. The frames therefore never leave the GPU. The
 application frame is capped at \SI{30.3}{\milli\second} to match the
-content, and SteamVR reprojects to the panel refresh rate. CUVID and
-the interop extension restrict the renderer to NVIDIA GPUs.
+content, and SteamVR reprojects to the refresh rate of the display.
+One consequence of this design is that the renderer requires an
+NVIDIA GPU.
 
 \begin{figure}[t]
   \centering
@@ -363,35 +414,43 @@ the interop extension restrict the renderer to NVIDIA GPUs.
 \subsection{Stage 2: Edge to Headset}
 \label{sec:sys-stage2}
 
-The SteamVR compositor passes the frames to the ALVR streamer, which
-encodes them as video for the ALVR client on the Meta~Quest~3; head
-tracking returns over the same link. The link is a private \fiveg
-standalone network (radio unit, baseband unit, network controller)
-with the edge renderer colocated with the gNodeB. The Quest~3 has no
-cellular modem, so we attach a commercial 5G USB dongle to its USB-C
-port and the headset uses the dongle's interface, never Wi-Fi.
-Stage~2 carries rendered frames, not \vpcc content, and is held
-constant with identical ALVR settings. It belongs to the
-motion-to-photon loop of the headset; Stage~1 does not: an impairment
-on Stage~1 decides whether a \gof arrives before its deadline but does
-not change the latency of the response to head motion. Every
-difference between conditions therefore originates in the Stage~1
-transport.
+From the SteamVR compositor, the frames are passed to the ALVR
+streamer, which encodes them as video and sends them to the ALVR
+client on the Meta~Quest~3. Head tracking data return over the same
+link. This link is a private \fiveg standalone network, composed of a
+radio unit, a baseband unit and a network controller, and the edge
+renderer is colocated with the gNodeB. Since the Quest~3 has no
+cellular modem, we attached a commercial 5G USB dongle to its USB-C
+port, so that the headset communicates through the 5G interface and
+never through Wi-Fi.
+
+It is important to note the different roles of the two stages.
+Stage~2 carries rendered frames rather than \vpcc content, and it is
+part of the motion-to-photon loop of the headset. Stage~1 is not: an
+impairment on Stage~1 determines whether a \gof arrives before its
+deadline, but it does not affect how quickly the image responds to
+head motion. Since Stage~2 is kept constant, with identical ALVR
+settings in all conditions, every difference between conditions
+originates in the Stage~1 transport.
 
 \subsection{Measurement Plane and Headless Harness}
 \label{sec:sys-measurement}
 
-Each condition is observed from three vantage points: the server qlog
-and capture joined per \gof, the client's per-\gof and per-session logs
-with the plugin's transport counters, and the participants' ratings.
-Because the Unity Editor needs an operator to start every lap, we
-built a headless harness for broad transport scans: a console application that
-loads the same plugin DLL (its hash is recorded in every log) and
-replays the scheduler, with a virtual decoder that consumes one \gof
-every $D$ as the only synthetic element and an option that quantizes
-polling to the Unity frame. It writes the same log formats as Unity.
-Against a Unity lap recorded on the same day with the same impairment,
-its counts of missed slots fell within $\pm$10\% of the 230 slots of a
-session and its fetch-time percentiles within one Unity frame. Harness
-results select candidate impairment levels only; every perceptual
-condition is confirmed in Unity (Section~\ref{sec:calibration}).
+Each condition is observed from three points: the server, through
+the joined qlog and packet capture; the client, through its per-\gof
+and per-session logs and the transport counters of the plugin; and
+the participants, through their ratings.
+
+Exploring a wide range of impairment levels in Unity is impractical,
+because every lap has to be started by an operator. For this reason,
+we built a headless harness, a console application that loads the same
+client plugin and reproduces the scheduler. Its only synthetic element
+is a virtual decoder that consumes one \gof every $D$. The harness
+writes the same log formats as Unity, so the same analysis tools apply
+to both. To validate it, we compared it with a Unity lap recorded on
+the same day under the same impairment: the number of missed slots
+agreed within 10\% of the 230 slots of a session, and the percentiles
+of the fetch time agreed within one Unity frame. We used the harness
+only to find candidate impairment levels; every condition shown to
+participants was afterwards confirmed in Unity
+(Section~\ref{sec:calibration}).
